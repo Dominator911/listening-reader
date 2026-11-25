@@ -4,6 +4,7 @@
 // Also classifies front matter, notes and index so they can be skipped by default.
 
 import type { Block, ParsedEpub, ParsedPdf, SpineDoc, TocEntry } from '../parse/types';
+import { cleanScannedEpub } from './epubClean';
 import { cleanPdf, type PdfPara } from './pdfClean';
 import { splitSentences } from './sentences';
 import type { BookContent, Chapter, ChapterSource, Paragraph, SkipReason } from './types';
@@ -114,9 +115,21 @@ function firstHeading(blocks: Block[]): string | undefined {
   return blocks.find((b) => b.type === 'heading' && b.text)?.text;
 }
 
+/**
+ * The <title> of a content file, unless it is a converter's placeholder. Calibre, for example,
+ * titles every split file "index", which must not make the whole book look like an Index.
+ */
+export function meaningfulDocTitle(t?: string): string | undefined {
+  const s = t?.trim();
+  if (!s) return undefined;
+  if (/^(index|text|content|untitled|unknown|cover\d+|part\d+|section\d+|chapter\d+|page\d+|\d+)$/i.test(s)) return undefined;
+  if (/\.x?html?$|_split_\d+/i.test(s)) return undefined;
+  return s;
+}
+
 export function classifyEpubDoc(doc: SpineDoc, landmarkTypes: string[], tocTitles: Set<string>): SkipReason | undefined {
   const types = new Set([...doc.semantics, ...landmarkTypes.flatMap((t) => t.split(/\s+/))]);
-  const title = firstHeading(doc.blocks) ?? doc.title ?? '';
+  const title = firstHeading(doc.blocks) ?? meaningfulDocTitle(doc.title) ?? '';
   const text = doc.blocks.map((b) => b.text).join(' ');
   const w = wordCount(text);
   if (types.has('index') || /^index$/i.test(title.trim())) return 'index';
@@ -146,8 +159,80 @@ function blockToParagraph(b: Block, docSkip?: SkipReason): Paragraph {
   }
 }
 
+const squash = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+const LABEL = /^\s*(ch(apter)?|part|book|section)\.?\s*([0-9]+|[ivxlcdm]+\b|one|two|three|four|five|six|seven|eight|nine|ten)?\s*[:.\-–—]*\s*/i;
+
+/** "Ch. 03: The Power Of Parasites" → "thepowerofparasites". */
+export function titleCore(t: string): string {
+  return squash(t.replace(LABEL, ''));
+}
+
+/** Same for a line of text, also dropping scan page markers: "Chapter 2::: THE•ENIGMA::: 23" → "theenigma". */
+function lineCore(t: string): string {
+  const s = t
+    .replace(/:{2,}/g, ' ')
+    .replace(/\s+(\d{1,4}|[ivxlc]{1,6})\s*$/i, '')
+    .replace(LABEL, '');
+  return squash(s);
+}
+
+/**
+ * Locate TOC entries by their titles, in order. Each match must come a minimum distance after
+ * the previous one, so a contents page listing every title can't swallow the chapters.
+ */
+export function matchTitles(toc: TocEntry[], paras: Paragraph[]): Start[] {
+  const n = paras.length;
+  const cores = paras.map((p) => ((p.kind === 'heading' || p.kind === 'text') && wordCount(p.text) <= 12 ? lineCore(p.text) : ''));
+  // Contents-page lines sit 1–2 paragraphs apart; real chapters are further apart than this.
+  const minGap = Math.max(3, Math.min(8, (0.3 * n) / Math.max(1, toc.length)));
+
+  // Candidate positions for every entry.
+  const cands: number[][] = toc.map((t) => {
+    const core = titleCore(t.title);
+    if (core.length < 3) return [];
+    const hits: number[] = [];
+    for (let i = 0; i < n && hits.length < 40; i++) {
+      const c = cores[i];
+      if (c && (c === core || (c.length >= 6 && (core.includes(c) || c.includes(core))))) hits.push(i);
+    }
+    return hits;
+  });
+
+  // Longest chain of matches in TOC order, each at least minGap after the previous one
+  // (so a contents page or a trailing outline that lists every title can't take over).
+  type Node = { k: number; pos: number; score: number; prev: Node | null };
+  const nodes: Node[] = [];
+  let best: Node | null = null;
+  for (let k = 0; k < cands.length; k++) {
+    for (const pos of cands[k]) {
+      let prev: Node | null = null;
+      for (const nd of nodes) {
+        if (nd.k < k && nd.pos <= pos - minGap && (!prev || nd.score > prev.score || (nd.score === prev.score && nd.pos > prev.pos))) prev = nd;
+      }
+      const node: Node = { k, pos, score: (prev?.score ?? 0) + 1, prev };
+      nodes.push(node);
+      if (!best || node.score > best.score) best = node;
+    }
+  }
+  const out: Start[] = [];
+  for (let nd: Node | null = best; nd; nd = nd.prev) out.unshift({ idx: nd.pos, title: toc[nd.k].title, depth: toc[nd.k].depth });
+  return out;
+}
+
 export function epubChapters(book: ParsedEpub): BookContent {
   const warnings: string[] = [];
+  const cleaned = cleanScannedEpub(book.spine);
+  const spine = cleaned.spine;
+  if (cleaned.scanLike) {
+    warnings.push(
+      `This EPUB looks like it was made from a scanned book: ${cleaned.removed} page headers and page numbers were removed and ` +
+        `${cleaned.joined} sentences split by page breaks were rejoined. Scanning mistakes in the words themselves can remain.`,
+    );
+  }
   const tocTitles = new Set(book.toc.map((t) => norm(t.title)));
   const landmarksByHref = new Map<string, string[]>();
   for (const l of book.landmarks) landmarksByHref.set(l.href, [...(landmarksByHref.get(l.href) ?? []), l.type]);
@@ -158,7 +243,7 @@ export function epubChapters(book: ParsedEpub): BookContent {
   const anchorAt = new Map<string, number>();
   const docSkips: (SkipReason | undefined)[] = [];
 
-  book.spine.forEach((doc, d) => {
+  spine.forEach((doc, d) => {
     const skip = classifyEpubDoc(doc, landmarksByHref.get(doc.href) ?? [], tocTitles);
     docSkips.push(skip);
     if (!docStart.has(doc.href)) docStart.set(doc.href, paras.length);
@@ -174,10 +259,11 @@ export function epubChapters(book: ParsedEpub): BookContent {
   const wordsAt = cumulativeWords(paras);
 
   const docTitle = (d: number, n: number) => {
-    const doc = book.spine[d];
+    const doc = spine[d];
     const h = firstHeading(doc.blocks);
     if (h) return h;
-    if (doc.title && norm(doc.title) !== norm(book.meta.title)) return doc.title;
+    const t = meaningfulDocTitle(doc.title);
+    if (t && norm(t) !== norm(book.meta.title)) return t;
     const skip = docSkips[d];
     if (skip === 'front') return doc.semantics.includes('copyright-page') ? 'Copyright' : doc.semantics.includes('cover') ? 'Cover' : 'Front matter';
     return `Section ${n}`;
@@ -194,10 +280,19 @@ export function epubChapters(book: ParsedEpub): BookContent {
     return out;
   };
 
-  // Resolve TOC entries to paragraph indexes.
+  // Resolve TOC entries to paragraph indexes: exact anchor, then the same id in any file
+  // (converters sometimes split files after building the TOC), then the start of the file.
+  const anchorById = new Map<string, number>();
+  for (const [key, idx] of anchorAt) {
+    const id = key.slice(key.indexOf('#') + 1);
+    if (!anchorById.has(id)) anchorById.set(id, idx);
+  }
+  let broken = 0;
   const resolve = (t: TocEntry): number | undefined => {
     if (!t.href) return undefined;
-    const idx = (t.fragment ? anchorAt.get(`${t.href}#${t.fragment}`) : undefined) ?? docStart.get(t.href);
+    let idx = t.fragment ? (anchorAt.get(`${t.href}#${t.fragment}`) ?? anchorById.get(t.fragment)) : undefined;
+    if (t.fragment && idx === undefined) broken++;
+    idx ??= docStart.get(t.href);
     return idx !== undefined && idx < paras.length ? idx : undefined;
   };
   const tocStarts: Start[] = [];
@@ -205,7 +300,16 @@ export function epubChapters(book: ParsedEpub): BookContent {
     const idx = resolve(t);
     if (idx !== undefined) tocStarts.push({ idx, title: t.title, depth: t.depth });
   }
-  const starts = chooseStarts(tocStarts, wordsAt);
+  let starts = chooseStarts(tocStarts, wordsAt);
+  // Most links point nowhere (e.g. a book converted from a scanned PDF whose TOC still uses
+  // page numbers): find each chapter by its title in the text instead.
+  if (book.toc.length >= 3 && broken >= book.toc.length / 2) {
+    const byTitle = chooseStarts(matchTitles(book.toc, paras), wordsAt);
+    if (byTitle.length >= 2) {
+      starts = byTitle;
+      warnings.push('The table of contents links were broken; chapters were found by matching their titles in the text.');
+    }
+  }
   const total = wordsAt[wordsAt.length - 1] || 1;
   const usable = starts.length >= 2 && wordsAt[starts[0].idx] / total < 0.5;
 
@@ -372,6 +476,26 @@ export function pdfChapters(book: ParsedPdf): BookContent {
   return { chapters: mergeTinyChapters(chapters), chapterSource: source, warnings };
 }
 
+/**
+ * Chapters titled Notes / Index / Contents are skipped by default even when the file structure
+ * didn't reveal it (e.g. they share a file with body chapters). Tapping one still plays it.
+ */
+export function skipByTitle(chapters: Chapter[]): Chapter[] {
+  return chapters.map((ch) => {
+    const t = ch.title.trim().replace(/\s+/g, ' ');
+    const reason: SkipReason | undefined = /^i ?ndex$/i.test(t)
+      ? 'index'
+      : /^(end ?)?notes$/i.test(t)
+        ? 'footnote'
+        : /^(table of )?contents$/i.test(t)
+          ? 'front'
+          : undefined;
+    if (!reason) return ch;
+    return { ...ch, paragraphs: ch.paragraphs.map((p) => (p.skip ? p : { ...p, skip: reason })) };
+  });
+}
+
 export function buildContent(book: ParsedEpub | ParsedPdf): BookContent {
-  return book.format === 'epub' ? epubChapters(book) : pdfChapters(book);
+  const content = book.format === 'epub' ? epubChapters(book) : pdfChapters(book);
+  return { ...content, chapters: skipByTitle(content.chapters) };
 }
