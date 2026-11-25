@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { setBusy } from '../appUpdate';
 import { mergeProgress, mergeWithNext, renameChapter } from '../core/edit';
 import { downloadJson, exportBook, safeFileName } from '../core/export';
 import * as nav from '../core/nav';
@@ -145,6 +146,7 @@ function ReaderInner({ book, initialContent, onBack }: { book: BookRecord; initi
 
   // Wake lock + silent audio while playing.
   useEffect(() => {
+    setBusy(state.playing); // app updates wait until playback is paused
     void keepScreenOn(state.playing);
     void silentAudio(state.playing && prefs.mediaControls);
   }, [state.playing, prefs.mediaControls]);

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { isStaleAppError, reloadForUpdate, takeUpdateNote } from '../appUpdate';
 import { db, deleteBook, type BookRecord } from '../db';
 import { importBook } from '../library/importBook';
 import { getPrefs } from '../prefs';
@@ -13,7 +14,10 @@ interface Job {
 
 export function Library({ onOpen }: { onOpen: (id: string) => void }) {
   const books = useLive(() => db.books.toArray(), []);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<Job[]>(() => {
+    const note = takeUpdateNote();
+    return note ? [{ name: 'App updated', msg: note }] : [];
+  });
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -31,6 +35,13 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
         // A single book that is readable opens straight away: "listening within ten seconds".
         if (list.length === 1 && !r.unreadable) onOpen(r.id);
       } catch (e) {
+        if (isStaleAppError(e)) {
+          // This copy of the app is older than the published one and is missing a file.
+          update({ msg: 'The app was updated. Reloading…' });
+          if (reloadForUpdate(`The app has been updated. Please add “${file.name}” again.`)) return;
+          update({ error: 'The app was updated but could not reload itself. Close the app completely and open it again, then add the book.', msg: 'Failed' });
+          continue;
+        }
         update({ error: (e as Error).message, msg: 'Failed' });
       }
     }
@@ -73,7 +84,7 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
           <div key={j.name} className={`job ${j.error ? 'failed' : ''}`}>
             <strong>{j.name}</strong>
             <span>{j.error ?? j.msg}</span>
-            {j.error && (
+            {(j.error || j.name === 'App updated') && (
               <button className="link" onClick={() => setJobs((js) => js.filter((x) => x.name !== j.name))}>
                 Dismiss
               </button>
