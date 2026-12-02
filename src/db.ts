@@ -8,7 +8,7 @@ export interface BookRecord {
   id: string;
   title: string;
   author?: string;
-  format: 'epub' | 'pdf';
+  format: 'epub' | 'pdf' | 'txt';
   fileName: string;
   fileSize: number;
   addedAt: number;

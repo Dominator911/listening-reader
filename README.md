@@ -1,6 +1,6 @@
 # Listening Reader
 
-A personal web app that reads your own DRM-free EPUB and PDF books aloud with the device's
+A personal web app that reads your own DRM-free EPUB and PDF books, text files and pasted text aloud with the device's
 text-to-speech, with fast chapter navigation. Everything stays on your device: no accounts,
 no server, no uploads.
 
@@ -14,7 +14,9 @@ npm run dev          # http://localhost:5173
 ```
 
 Drop a book onto the page (or tap **Add book**). A single readable book opens straight into the
-player. Other commands:
+player. Plain-text files (`.txt`, `.md`) work too: blank lines separate paragraphs, and lines like
+"Chapter 3" or "# Title" become chapters. To listen to an article or notes, tap **Paste text**,
+paste, and tap **Listen**; it is saved in the library like a book. Other commands:
 
 ```bash
 npm test             # chapter detection, cleanup, parsing and navigation tests
@@ -128,7 +130,7 @@ off.
 ## Project layout
 
 ```
-src/parse/      EPUB reader (JSZip + DOMParser), PDF text extraction (pdf.js), scan detection
+src/parse/      EPUB reader (JSZip + DOMParser), PDF text extraction (pdf.js), scan detection, plain text
 src/core/       chapter detection, PDF cleanup, sentence splitting, speech-text fixes, navigation, export
 src/player/     speech queue (one utterance per sentence), wake lock, media session, silent audio
 src/ui/         library, reader, player bar, chapter drawer, settings

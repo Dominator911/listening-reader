@@ -1,7 +1,7 @@
 // Shared shapes produced by the parsers. Chapter detection and text cleanup
 // (later steps) consume these; nothing here is speech-ready yet.
 
-export type BookFormat = 'epub' | 'pdf';
+export type BookFormat = 'epub' | 'pdf' | 'txt';
 
 export type BlockType = 'heading' | 'text' | 'footnote' | 'table' | 'image';
 
@@ -100,4 +100,13 @@ export interface ParsedPdf {
   warnings: string[];
 }
 
-export type ParsedBook = ParsedEpub | ParsedPdf;
+/** Plain text (a .txt/.md file or pasted text). */
+export interface ParsedText {
+  format: 'txt';
+  meta: BookMeta;
+  cover?: Blob;
+  blocks: Block[];
+  warnings: string[];
+}
+
+export type ParsedBook = ParsedEpub | ParsedPdf | ParsedText;

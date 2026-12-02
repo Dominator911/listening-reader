@@ -1,11 +1,12 @@
 // Parsers are loaded on demand so the app shell stays small (pdf.js alone is ~800 kB).
 import type { PdfParseOptions } from './pdf';
+import { decodeText, looksLikeText, parseText } from './text';
 import type { ParsedBook } from './types';
 
 export class UnsupportedFileError extends Error {}
 
 /** Detect the format from the file's first bytes (names and MIME types are unreliable on phones). */
-export function sniffFormat(head: Uint8Array, name = ''): 'epub' | 'pdf' | undefined {
+export function sniffFormat(head: Uint8Array, name = ''): 'epub' | 'pdf' | 'txt' | undefined {
   if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) return 'pdf'; // %PDF
   if (head[0] === 0x50 && head[1] === 0x4b) return 'epub'; // PK (zip)
   // Some PDFs have junk before the header; the spec allows it within the first 1024 bytes.
@@ -13,6 +14,7 @@ export function sniffFormat(head: Uint8Array, name = ''): 'epub' | 'pdf' | undef
   if (start.includes('%PDF-')) return 'pdf';
   if (/\.epub$/i.test(name)) return 'epub';
   if (/\.pdf$/i.test(name)) return 'pdf';
+  if (looksLikeText(head)) return 'txt';
   return undefined;
 }
 
@@ -31,11 +33,12 @@ export async function parseFile(file: File, opts: PdfParseOptions = {}): Promise
     if (book.meta.title === 'Untitled') book.meta.title = titleFromName(file.name);
     return book;
   }
-  throw new UnsupportedFileError(`"${file.name}" is not an EPUB or PDF file.`);
+  if (format === 'txt') return parseText(decodeText(data), titleFromName(file.name));
+  throw new UnsupportedFileError(`"${file.name}" is not an EPUB, PDF or text file.`);
 }
 
 export function titleFromName(name: string): string {
-  return name.replace(/\.(epub|pdf)$/i, '').replace(/[_]+/g, ' ').trim() || 'Untitled';
+  return name.replace(/\.(epub|pdf|txt|text|md|markdown)$/i, '').replace(/[_]+/g, ' ').trim() || 'Untitled';
 }
 
 export type { ParsedBook } from './types';

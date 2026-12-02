@@ -1,6 +1,7 @@
 import { buildContent } from '../core/chapters';
 import { db, requestPersistence, type BookRecord } from '../db';
 import { parseFile } from '../parse';
+import { parseText, titleFromText } from '../parse/text';
 import type { ParsedBook } from '../parse/types';
 
 async function fileId(data: ArrayBuffer): Promise<string> {
@@ -30,6 +31,15 @@ export async function importBook(file: File, onProgress?: (msg: string) => void,
   const book = await parseFile(file, { onProgress: (d, n) => onProgress?.(`Extracting text: page ${d} of ${n}`) });
   onProgress?.('Finding chapters…');
   return saveParsed(id, file, book, defaultRate, data);
+}
+
+/** Store pasted text as a book. Pasting the same text again keeps the position. */
+export async function importText(text: string, title?: string, defaultRate = 1): Promise<ImportResult> {
+  const name = (title?.trim() || titleFromText(text)).slice(0, 120);
+  const data = new TextEncoder().encode(text).buffer as ArrayBuffer;
+  const id = await fileId(data);
+  const book = parseText(text, name);
+  return saveParsed(id, { name: `${name}.txt`, size: data.byteLength }, book, defaultRate, data);
 }
 
 /**

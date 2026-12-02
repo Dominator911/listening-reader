@@ -120,6 +120,7 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
   border: 2px dashed var(--border); border-radius: var(--radius); background: var(--surface); padding: 24px; text-align: center;
 }
 .empty-drop strong { font-size: 18px; }
+.empty-drop.paste-drop { min-height: 110px; margin-top: 12px; }
 .empty-drop span { color: var(--muted); }
 .job { display: grid; gap: 2px; padding: 12px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--accent-soft); }
 .job span { font-size: 14px; color: var(--muted); }
@@ -277,3 +278,14 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ───────── paste text ───────── */
+.paste-body { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
+.paste-title, .paste-text {
+  width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); font: inherit;
+}
+.paste-text { min-height: 40vh; min-height: 40dvh; resize: vertical; line-height: 1.5; font-size: 16px; }
+.paste-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.paste-actions .muted { flex: 1; min-width: 140px; }
+@media (max-width: 420px) { .bar .btn { padding: 8px 12px; } }

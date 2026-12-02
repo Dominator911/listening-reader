@@ -1,7 +1,7 @@
 // Developer-facing view of a parse result, used for the step-1 checkpoint.
 import { useEffect, useMemo, useState } from 'react';
 import type { Loaded } from './InspectPage';
-import type { ParsedBook, ParsedEpub, ParsedPdf, TocEntry } from '../parse/types';
+import type { ParsedBook, ParsedEpub, ParsedPdf, ParsedText, TocEntry } from '../parse/types';
 
 export function Inspector({ item, book }: { item: Loaded; book: ParsedBook }) {
   const [coverUrl, setCoverUrl] = useState<string>();
@@ -13,7 +13,7 @@ export function Inspector({ item, book }: { item: Loaded; book: ParsedBook }) {
   }, [book.cover]);
 
   const words = useMemo(() => countWords(book), [book]);
-  const toc = book.format === 'epub' ? book.toc : book.outline;
+  const toc = book.format === 'epub' ? book.toc : book.format === 'pdf' ? book.outline : [];
 
   return (
     <div className="inspector">
@@ -44,6 +44,11 @@ export function Inspector({ item, book }: { item: Loaded; book: ParsedBook }) {
                 <dt>Contents</dt>
                 <dd>{book.tocSource === 'none' ? 'none found' : `${book.toc.length} entries from ${book.tocSource.toUpperCase()}`}</dd>
               </>
+            ) : book.format === 'txt' ? (
+              <>
+                <dt>Paragraphs</dt>
+                <dd>{book.blocks.length} ({book.blocks.filter((b) => b.type === 'heading').length} headings)</dd>
+              </>
             ) : (
               <>
                 <dt>Pages</dt>
@@ -71,10 +76,10 @@ export function Inspector({ item, book }: { item: Loaded; book: ParsedBook }) {
 
       <div className="cols">
         <div className="card">
-          <h3>{book.format === 'epub' ? 'Table of contents' : 'Outline (bookmarks)'}</h3>
+          <h3>{book.format === 'epub' ? 'Table of contents' : book.format === 'pdf' ? 'Outline (bookmarks)' : 'Contents'}</h3>
           <TocList toc={toc} />
         </div>
-        {book.format === 'epub' ? <EpubBody book={book} /> : <PdfBody book={book} />}
+        {book.format === 'epub' ? <EpubBody book={book} /> : book.format === 'pdf' ? <PdfBody book={book} /> : <TextBody book={book} />}
       </div>
     </div>
   );
@@ -139,6 +144,20 @@ function EpubBody({ book }: { book: ParsedEpub }) {
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+function TextBody({ book }: { book: ParsedText }) {
+  return (
+    <div className="card">
+      <h3>Paragraphs</h3>
+      {book.blocks.map((b, i) => (
+        <p key={i} className={b.type === 'heading' ? 'mono' : undefined}>
+          {b.type === 'heading' ? `[h${b.level ?? 2}] ` : ''}
+          {b.text}
+        </p>
+      ))}
     </div>
   );
 }
@@ -212,6 +231,7 @@ function statusLabel(s: ParsedPdf['textLayer']) {
 function countWords(book: ParsedBook): number {
   const count = (s: string) => (s.match(/\S+/g) ?? []).length;
   if (book.format === 'epub') return book.spine.reduce((n, d) => n + d.blocks.reduce((m, b) => m + count(b.text), 0), 0);
+  if (book.format === 'txt') return book.blocks.reduce((m, b) => m + count(b.text), 0);
   return book.pages.reduce((n, p) => n + p.lines.reduce((m, l) => m + count(l.text), 0), 0);
 }
 

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { isStaleAppError, reloadForUpdate, takeUpdateNote } from '../appUpdate';
 import { db, deleteBook, type BookRecord } from '../db';
-import { importBook } from '../library/importBook';
+import { importBook, importText } from '../library/importBook';
 import { getPrefs } from '../prefs';
 import { More, Plus } from './icons';
+import { PasteText } from './PasteText';
 import { useCoverUrl, useLive } from './useLive';
 
 interface Job {
@@ -20,6 +21,7 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
   });
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState<string>();
+  const [pasting, setPasting] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const sorted = [...(books ?? [])].sort((a, b) => (b.openedAt ?? b.addedAt) - (a.openedAt ?? a.addedAt));
@@ -47,6 +49,17 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
     }
   }
 
+  async function addPasted(text: string, title: string) {
+    try {
+      const r = await importText(text, title, getPrefs().lastRate);
+      setPasting(false);
+      if (!r.unreadable) onOpen(r.id);
+    } catch (e) {
+      setPasting(false);
+      setJobs((js) => [...js, { name: title || 'Pasted text', msg: 'Failed', error: (e as Error).message }]);
+    }
+  }
+
   return (
     <div
       className={`library ${dragging ? 'dragging' : ''}`}
@@ -63,13 +76,16 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
     >
       <header className="bar">
         <h1>Library</h1>
+        <button className="btn" onClick={() => setPasting(true)}>
+          Paste text
+        </button>
         <button className="btn primary" onClick={() => input.current?.click()}>
           <Plus /> Add book
         </button>
         <input
           ref={input}
           type="file"
-          accept=".epub,.pdf,application/epub+zip,application/pdf"
+          accept=".epub,.pdf,.txt,.text,.md,.markdown,application/epub+zip,application/pdf,text/plain,text/markdown"
           multiple
           hidden
           onChange={(e) => {
@@ -93,10 +109,16 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
         ))}
 
         {books && !sorted.length && !jobs.length && (
-          <button className="empty-drop" onClick={() => input.current?.click()}>
-            <strong>Add your first book</strong>
-            <span>Drop an EPUB or PDF here, or tap to choose one. Books stay on this device.</span>
-          </button>
+          <>
+            <button className="empty-drop" onClick={() => input.current?.click()}>
+              <strong>Add your first book</strong>
+              <span>Drop an EPUB, PDF or text file here, or tap to choose one. Books stay on this device.</span>
+            </button>
+            <button className="empty-drop paste-drop" onClick={() => setPasting(true)}>
+              <strong>Or paste some text</strong>
+              <span>An article, notes, anything you want read aloud.</span>
+            </button>
+          </>
         )}
 
         <ul className="books">
@@ -105,6 +127,7 @@ export function Library({ onOpen }: { onOpen: (id: string) => void }) {
           ))}
         </ul>
       </main>
+      {pasting && <PasteText onClose={() => setPasting(false)} onSubmit={addPasted} />}
     </div>
   );
 }

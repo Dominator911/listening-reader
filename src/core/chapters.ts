@@ -3,7 +3,7 @@
 //   PDF:  outline/bookmarks → headings ("Chapter 3", large type) → even ~15-minute sections.
 // Also classifies front matter, notes and index so they can be skipped by default.
 
-import type { Block, ParsedEpub, ParsedPdf, SpineDoc, TocEntry } from '../parse/types';
+import type { Block, ParsedBook, ParsedEpub, ParsedPdf, ParsedText, SpineDoc, TocEntry } from '../parse/types';
 import { cleanScannedEpub } from './epubClean';
 import { cleanPdf, type PdfPara } from './pdfClean';
 import { splitSentences } from './sentences';
@@ -495,7 +495,29 @@ export function skipByTitle(chapters: Chapter[]): Chapter[] {
   });
 }
 
-export function buildContent(book: ParsedEpub | ParsedPdf): BookContent {
-  const content = book.format === 'epub' ? epubChapters(book) : pdfChapters(book);
+// ───────────────────────────── Plain text ─────────────────────────────
+
+export function textChapters(book: ParsedText): BookContent {
+  const paras = book.blocks.map((b) => makeParagraph(b.type === 'heading' ? 'heading' : 'text', b.text, undefined, b.level ? { level: b.level } : {}));
+  if (!paras.length) return { chapters: [], chapterSource: 'sections', warnings: [] };
+  const wordsAt = cumulativeWords(paras);
+  const total = wordsAt[wordsAt.length - 1];
+  const headings = paras.map((p, i) => ({ p, i })).filter(({ p }) => p.kind === 'heading');
+  const leading = (from: number, to: number): Chapter[] => [{ id: '', title: 'Opening', depth: 0, paragraphs: paras.slice(from, to) }];
+
+  // Use headings as chapters when there are enough of them (shallowest level that gives ≥2).
+  const levels = [...new Set(headings.map(({ p }) => p.level ?? 2))].sort((a, b) => a - b);
+  for (const lvl of levels) {
+    const starts = headings.filter(({ p }) => (p.level ?? 2) <= lvl).map(({ p, i }) => ({ idx: i, title: p.text, depth: 0 }));
+    if (starts.length >= 2) return { chapters: mergeTinyChapters(sliceChapters(paras, starts, leading)), chapterSource: 'headings', warnings: [] };
+  }
+  // Short text: one chapter, named after the text.
+  if (total <= SECTION_WORDS * 1.25) return { chapters: [{ id: 'c0', title: book.meta.title, depth: 0, paragraphs: paras }], chapterSource: 'sections', warnings: [] };
+  const chapters = evenSections(paras).map((c, i) => ({ ...c, id: `c${i}` }));
+  return { chapters, chapterSource: 'sections', warnings: ['No chapters found; the text is split into sections of about 15 minutes each (at 1x).'] };
+}
+
+export function buildContent(book: ParsedBook): BookContent {
+  const content = book.format === 'epub' ? epubChapters(book) : book.format === 'pdf' ? pdfChapters(book) : textChapters(book);
   return { ...content, chapters: skipByTitle(content.chapters) };
 }
