@@ -3,6 +3,7 @@ import type { Chapter, PlaybackFilters, Position } from '../core/types';
 import { isAudible } from '../core/types';
 import { wordAtPoint } from '../dictionary/wordAt';
 import { DefinitionCard } from './DefinitionCard';
+import { releaseBook } from '../library/images';
 import { Figure } from './Figure';
 import { Target } from './icons';
 import { Lightbox } from './Lightbox';
@@ -35,6 +36,15 @@ export function ReadingView({ bookId, chapter, c, pos, filters, forced, playing,
   const pendingClick = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastUserScroll = useRef(0);
   const [detached, setDetached] = useState(false);
+
+  // Leaving the book: drop a pending click-to-seek, and close the book's file used for pictures.
+  useEffect(
+    () => () => {
+      clearTimeout(pendingClick.current);
+      releaseBook(bookId);
+    },
+    [bookId],
+  );
 
   // Highlight + auto-scroll on every sentence change.
   useEffect(() => {

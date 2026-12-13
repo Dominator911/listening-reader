@@ -52,7 +52,9 @@ export function Reader({ bookId, onBack }: { bookId: string; onBack: () => void 
   }, [bookId]);
 
   if (missing) return <Message onBack={onBack} title="Book not found" text="It may have been removed from this device." />;
-  if (!book || !content) return <div className="loading">{updating ? 'Updating this book to show its pictures…' : 'Opening…'}</div>;
+  if (updating && (!book || !content))
+    return <Message onBack={onBack} title="Updating book" text="Updating this book to show its pictures… Large books can take a minute." />;
+  if (!book || !content) return <div className="loading">Opening…</div>;
   if (book.unreadable || !content.chapters.length)
     return <Message onBack={onBack} title={book.title} text={book.unreadable ?? 'No readable text was found in this book.'} />;
   return <ReaderInner key={bookId} book={book} initialContent={content} onBack={onBack} />;

@@ -25,7 +25,9 @@ const MAX_CLIPS = 16;
 /** Consecutive sentences the voice must fall behind on before suggesting a change. */
 const SLOW_AFTER = 3;
 
-const silentUrl = () => URL.createObjectURL(new Blob([floatToWav(new Float32Array(2205), 22050)], { type: 'audio/wav' }));
+// A tenth of a second of silence, played inside the user's tap to unlock audio on iOS. Made once.
+let silent: string | undefined;
+const silentUrl = () => (silent ??= URL.createObjectURL(new Blob([floatToWav(new Float32Array(2205), 22050)], { type: 'audio/wav' })));
 
 export class NeuralBackend implements SpeechBackend {
   private worker: Worker;
@@ -33,6 +35,8 @@ export class NeuralBackend implements SpeechBackend {
   private clips = new Map<string, Promise<Clip>>();
   private settled = new Map<string, Clip>();
   private waiting = new Map<number, { resolve: (c: Clip) => void; reject: (e: Error) => void }>();
+  /** The worker request id for each sentence's audio. */
+  private ids = new Map<string, number>();
   private nextId = 1;
   private current?: (r: 'ended' | 'cancelled') => void;
   private unlocked = false;
@@ -66,9 +70,10 @@ export class NeuralBackend implements SpeechBackend {
       this.events.onReady?.();
     } else if (m.type === 'audio') {
       this.produced = true;
-      const url = URL.createObjectURL(new Blob([m.wav], { type: 'audio/wav' }));
-      this.waiting.get(m.id)?.resolve({ url, seconds: m.seconds, genSeconds: m.genSeconds });
+      const w = this.waiting.get(m.id);
+      if (!w) return; // no longer wanted (the listener jumped elsewhere)
       this.waiting.delete(m.id);
+      w.resolve({ url: URL.createObjectURL(new Blob([m.wav], { type: 'audio/wav' })), seconds: m.seconds, genSeconds: m.genSeconds });
     } else if (m.type === 'error') {
       if (m.id === undefined) return this.fail(new Error(m.message));
       this.waiting.get(m.id)?.reject(new Error(m.message));
@@ -94,21 +99,33 @@ export class NeuralBackend implements SpeechBackend {
     }
     if (this.loadFailed) return Promise.reject(this.loadFailed);
     const id = this.nextId++;
-    p = new Promise<Clip>((resolve, reject) => this.waiting.set(id, { resolve, reject }));
-    p.then(
-      (c) => this.settled.set(text, c),
-      () => this.clips.get(text) === p && this.clips.delete(text),
+    const clip = new Promise<Clip>((resolve, reject) => this.waiting.set(id, { resolve, reject }));
+    this.ids.set(text, id);
+    clip.then(
+      (c) => {
+        // Dropped while it was being made: nothing will play it, so free it now.
+        if (this.clips.get(text) === clip) this.settled.set(text, c);
+        else URL.revokeObjectURL(c.url);
+      },
+      () => this.clips.get(text) === clip && this.clips.delete(text),
     );
-    this.clips.set(text, p);
+    this.clips.set(text, clip);
     this.send({ type: 'speak', id, text, voice: this.voice.id });
-    while (this.clips.size > MAX_CLIPS) {
-      const oldest = this.clips.keys().next().value!;
-      const c = this.settled.get(oldest);
-      if (c) URL.revokeObjectURL(c.url);
-      this.settled.delete(oldest);
-      this.clips.delete(oldest);
+    while (this.clips.size > MAX_CLIPS) this.drop(this.clips.keys().next().value!);
+    return clip;
+  }
+
+  /** Forget a sentence's audio: free it if made, stop waiting for it if not. */
+  private drop(text: string) {
+    const c = this.settled.get(text);
+    if (c) URL.revokeObjectURL(c.url);
+    else {
+      const id = this.ids.get(text);
+      if (id !== undefined) this.waiting.delete(id);
     }
-    return p;
+    this.settled.delete(text);
+    this.clips.delete(text);
+    this.ids.delete(text);
   }
 
   /** Must run inside the tap that started playback: iOS only lets audio start from a user gesture. */
@@ -116,18 +133,19 @@ export class NeuralBackend implements SpeechBackend {
     if (this.unlocked) return;
     this.unlocked = true;
     this.audio.src = silentUrl();
-    void this.audio.play().catch(() => (this.unlocked = false));
+    // Only a refusal means it didn't take; being interrupted by the real sentence is expected.
+    void this.audio.play().catch((e: Error) => e.name === 'NotAllowedError' && (this.unlocked = false));
   }
 
   async speak(text: string, rate: number, upcoming: string[], onStart: () => void): Promise<'ended' | 'cancelled'> {
-    this.unlock();
     this.cancel();
+    this.unlock();
     let cancelled = false;
     const done = new Promise<'cancelled'>((res) => (this.current = () => ((cancelled = true), res('cancelled'))));
     if (!this.clips.has(text)) {
       // Jumped somewhere new: drop queued audio for the old place so this sentence comes next.
       this.send({ type: 'clear' });
-      for (const [t, p] of this.clips) if (!this.settled.has(t)) (this.clips.delete(t), void p.catch(() => undefined));
+      for (const t of [...this.clips.keys()]) if (!this.settled.has(t)) this.drop(t);
     }
     const wasReady = this.settled.has(text);
     const clipP = this.request(text);

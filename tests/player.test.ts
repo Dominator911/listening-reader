@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeParagraph } from '../src/core/chapters';
 import { DEFAULT_FILTERS, type BookContent } from '../src/core/types';
-import { Player } from '../src/player/Player';
+import { Player, PREPARING_DELAY_MS } from '../src/player/Player';
 import type { SpeechBackend } from '../src/player/backends';
 
 const content: BookContent = {
@@ -52,13 +52,35 @@ describe('Player with an AI voice', () => {
     expect(p.getState().pos).toEqual({ c: 0, p: 0, s: 1 });
   });
 
-  it('shows that the voice is preparing until audio starts', async () => {
-    const b = new FakeBackend();
-    const p = make(b);
-    p.play();
-    expect(p.getState().preparing).toBe(true);
-    b.last.start();
-    expect(p.getState().preparing).toBe(false);
+  it('shows that the voice is preparing when audio is slow to start, until it starts', () => {
+    vi.useFakeTimers();
+    try {
+      const b = new FakeBackend();
+      const p = make(b);
+      p.play();
+      vi.advanceTimersByTime(PREPARING_DELAY_MS);
+      expect(p.getState().preparing).toBe(true);
+      b.last.start();
+      expect(p.getState().preparing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not flash the preparing notice when the next sentence starts at once', () => {
+    vi.useFakeTimers();
+    try {
+      const b = new FakeBackend();
+      const p = make(b);
+      const seen: boolean[] = [];
+      p.subscribe((s) => seen.push(!!s.preparing));
+      p.play();
+      b.last.start();
+      vi.advanceTimersByTime(PREPARING_DELAY_MS * 2);
+      expect(seen).not.toContain(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ignores a sentence that finishes after the listener skipped away', async () => {

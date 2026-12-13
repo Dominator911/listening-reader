@@ -9,6 +9,8 @@ import type { SpeechBackend } from './backends';
 
 /** How many following sentences an AI voice is told about, to prepare their audio ahead. */
 const LOOKAHEAD = 4;
+/** How long a sentence may take to start before "Preparing voice…" shows (avoids a flash between sentences). */
+export const PREPARING_DELAY_MS = 400;
 
 export type SleepTimer = { kind: 'minutes'; endsAt: number; minutes: number } | { kind: 'chapter' } | null;
 
@@ -52,6 +54,7 @@ export class Player {
   utterance?: SpeechSynthesisUtterance;
   private startedAt = 0;
   private watchdog?: ReturnType<typeof setTimeout>;
+  private preparingTimer?: ReturnType<typeof setTimeout>;
   private sleepTimer?: ReturnType<typeof setTimeout>;
   private retried = false;
   content: BookContent;
@@ -221,6 +224,7 @@ export class Player {
   private stopSpeech() {
     this.token++;
     clearTimeout(this.watchdog);
+    clearTimeout(this.preparingTimer);
     this.utterance = undefined;
     if (this.state?.preparing) this.set({ preparing: false });
     this.backend?.cancel();
@@ -240,20 +244,28 @@ export class Player {
   }
 
   private speakWithBackend(backend: SpeechBackend, text: string, pos: Position, token: number) {
-    this.set({ preparing: true });
+    clearTimeout(this.preparingTimer);
+    this.preparingTimer = setTimeout(() => token === this.token && this.set({ preparing: true }), PREPARING_DELAY_MS);
+    const started = () => {
+      clearTimeout(this.preparingTimer);
+      if (this.state.preparing) this.set({ preparing: false });
+    };
     backend
       .speak(text, this.state.rate, this.upcoming(pos), () => {
         if (token !== this.token) return;
         this.startedAt = performance.now();
-        this.set({ preparing: false });
+        started();
       })
       .then((r) => {
-        if (token !== this.token || r === 'cancelled') return;
+        if (token !== this.token) return;
+        started();
+        if (r === 'cancelled') return;
         this.calibrate(text.length);
         this.advance();
       })
       .catch((e: Error) => {
         if (token !== this.token) return;
+        clearTimeout(this.preparingTimer);
         if (e.name === 'NotAllowedError') {
           // Mobile browsers need a fresh tap before audio can start again (e.g. after the screen locked).
           this.set({ playing: false, preparing: false, error: 'Tap play to continue. The browser stopped the audio.' });
