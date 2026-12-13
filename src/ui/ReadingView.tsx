@@ -1,9 +1,16 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Chapter, PlaybackFilters, Position } from '../core/types';
 import { isAudible } from '../core/types';
+import { wordAtPoint } from '../dictionary/wordAt';
+import { DefinitionCard } from './DefinitionCard';
 import { Figure } from './Figure';
 import { Target } from './icons';
 import { Lightbox } from './Lightbox';
+
+/** Press-and-hold duration and allowed finger movement for looking up a word. */
+const HOLD_MS = 450;
+const HOLD_SLOP = 10;
+const DOUBLE_CLICK_MS = 260;
 
 const SKIP_LABEL = { footnote: 'footnote', front: 'front matter', index: 'index' } as const;
 
@@ -22,6 +29,10 @@ interface Props {
 export function ReadingView({ bookId, chapter, c, pos, filters, forced, playing, onTap }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [picture, setPicture] = useState<{ url: string; alt: string }>();
+  const [defining, setDefining] = useState<string>();
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
+  const suppressClick = useRef(false);
+  const pendingClick = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastUserScroll = useRef(0);
   const [detached, setDetached] = useState(false);
 
@@ -45,6 +56,45 @@ export function ReadingView({ bookId, chapter, c, pos, filters, forced, playing,
     if (playing) setDetached(true);
   };
 
+  const define = (x: number, y: number) => {
+    const hit = wordAtPoint(x, y);
+    if (!hit) return false;
+    window.getSelection()?.removeAllRanges();
+    setDefining(hit.word);
+    return true;
+  };
+
+  // Press and hold a word (touch) to look it up.
+  const cancelHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = undefined;
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    suppressClick.current = false;
+    if (e.pointerType === 'mouse') return;
+    cancelHold();
+    const { clientX: x, clientY: y } = e;
+    hold.current = {
+      x,
+      y,
+      timer: setTimeout(() => {
+        hold.current = undefined;
+        if (define(x, y)) suppressClick.current = true;
+      }, HOLD_MS),
+    };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const h = hold.current;
+    if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > HOLD_SLOP) cancelHold();
+  };
+
+  const seekTo = (target: HTMLElement) => {
+    const k = target.closest<HTMLElement>('[data-k]')?.dataset.k;
+    if (!k) return;
+    const [p, s] = k.split('-').map(Number);
+    onTap({ c, p, s });
+  };
+
   const recenter = () => {
     lastUserScroll.current = 0;
     setDetached(false);
@@ -52,26 +102,48 @@ export function ReadingView({ bookId, chapter, c, pos, filters, forced, playing,
   };
 
   return (
-    <div
-      className="reading"
-      ref={root}
-      onWheel={userScrolled}
-      onTouchMove={userScrolled}
-      onClick={(e) => {
-        const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k;
-        if (!k) return;
-        const [p, s] = k.split('-').map(Number);
-        onTap({ c, p, s });
-      }}
-    >
-      <ChapterText bookId={bookId} chapter={chapter} filters={filters} forced={forced} onPicture={setPicture} />
-      {detached && (
-        <button className="recenter" onClick={recenter}>
-          <Target /> Back to current sentence
-        </button>
-      )}
+    <>
+      <div
+        className="reading"
+        ref={root}
+        onWheel={userScrolled}
+        onTouchMove={userScrolled}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={cancelHold}
+        onPointerCancel={cancelHold}
+        onContextMenu={(e) => {
+          // iOS/Android open their own menu on a long press; the hold handler shows the definition.
+          if (hold.current || suppressClick.current) e.preventDefault();
+        }}
+        onDoubleClick={(e) => {
+          clearTimeout(pendingClick.current);
+          define(e.clientX, e.clientY);
+        }}
+        onClick={(e) => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          const target = e.target as HTMLElement;
+          if (e.detail > 1) return;
+          // With a mouse, wait briefly so a double-click (look up) doesn't also jump playback.
+          if ((e.nativeEvent as PointerEvent).pointerType === 'mouse') {
+            clearTimeout(pendingClick.current);
+            pendingClick.current = setTimeout(() => seekTo(target), DOUBLE_CLICK_MS);
+          } else seekTo(target);
+        }}
+      >
+        <ChapterText bookId={bookId} chapter={chapter} filters={filters} forced={forced} onPicture={setPicture} />
+        {detached && (
+          <button className="recenter" onClick={recenter}>
+            <Target /> Back to current sentence
+          </button>
+        )}
+      </div>
+      {defining && <DefinitionCard raw={defining} onClose={() => setDefining(undefined)} />}
       {picture && <Lightbox url={picture.url} alt={picture.alt} onClose={() => setPicture(undefined)} />}
-    </div>
+    </>
   );
 }
 

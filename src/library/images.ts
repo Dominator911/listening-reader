@@ -9,7 +9,14 @@ import { db } from '../db';
 /** Pixels per PDF point when rendering a figure: sharp on phone screens, still small. */
 const PDF_SCALE = 2.5;
 const MIME: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
 };
 
 // One open archive / document per book, shared by all its pictures.
