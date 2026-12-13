@@ -291,7 +291,7 @@ function ReaderInner({ book, initialContent, onBack }: { book: BookRecord; initi
       {!supported() && <div className="banner">This browser has no text-to-speech, so the book can be read but not played.</div>}
 
       {chapter && (
-        <ReadingView chapter={chapter} c={c} pos={pos} filters={prefs.filters} forced={state.force === c} playing={state.playing} onTap={(p) => player.playAt(p)} />
+        <ReadingView bookId={book.id} chapter={chapter} c={c} pos={pos} filters={prefs.filters} forced={state.force === c} playing={state.playing} onTap={(p) => player.playAt(p)} />
       )}
 
       <PlayerBar player={player} state={state} chapterLeft={chapterLeft} bookLeft={bookLeft} chapterFrac={chapterLen ? inChapter / chapterLen : 0} onRate={changeRate} />

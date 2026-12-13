@@ -1,11 +1,14 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Chapter, PlaybackFilters, Position } from '../core/types';
 import { isAudible } from '../core/types';
+import { Figure } from './Figure';
 import { Target } from './icons';
+import { Lightbox } from './Lightbox';
 
 const SKIP_LABEL = { footnote: 'footnote', front: 'front matter', index: 'index' } as const;
 
 interface Props {
+  bookId: string;
   chapter: Chapter;
   c: number;
   pos: Position | null;
@@ -16,8 +19,9 @@ interface Props {
 }
 
 /** Chapter text, rendered once per chapter; the spoken sentence is highlighted via the DOM. */
-export function ReadingView({ chapter, c, pos, filters, forced, playing, onTap }: Props) {
+export function ReadingView({ bookId, chapter, c, pos, filters, forced, playing, onTap }: Props) {
   const root = useRef<HTMLDivElement>(null);
+  const [picture, setPicture] = useState<{ url: string; alt: string }>();
   const lastUserScroll = useRef(0);
   const [detached, setDetached] = useState(false);
 
@@ -60,17 +64,26 @@ export function ReadingView({ chapter, c, pos, filters, forced, playing, onTap }
         onTap({ c, p, s });
       }}
     >
-      <ChapterText chapter={chapter} filters={filters} forced={forced} />
+      <ChapterText bookId={bookId} chapter={chapter} filters={filters} forced={forced} onPicture={setPicture} />
       {detached && (
         <button className="recenter" onClick={recenter}>
           <Target /> Back to current sentence
         </button>
       )}
+      {picture && <Lightbox url={picture.url} alt={picture.alt} onClose={() => setPicture(undefined)} />}
     </div>
   );
 }
 
-const ChapterText = memo(function ChapterText({ chapter, filters, forced }: { chapter: Chapter; filters: PlaybackFilters; forced: boolean }) {
+interface TextProps {
+  bookId: string;
+  chapter: Chapter;
+  filters: PlaybackFilters;
+  forced: boolean;
+  onPicture: (p: { url: string; alt: string }) => void;
+}
+
+const ChapterText = memo(function ChapterText({ bookId, chapter, filters, forced, onPicture }: TextProps) {
   return (
     <article className="chapter-text">
       {chapter.paragraphs.map((para, p) => {
@@ -87,6 +100,15 @@ const ChapterText = memo(function ChapterText({ chapter, filters, forced }: { ch
             <Tag key={p} className={cls}>
               {sentences.length ? sentences : para.text}
             </Tag>
+          );
+        }
+        if (para.img) {
+          // Pictures always show; whether they're announced follows the figures setting.
+          return (
+            <figure key={p} className="picture">
+              <Figure bookId={bookId} img={para.img} alt={para.text} onOpen={(url, alt) => onPicture({ url, alt })} />
+              {sentences.length > 0 && <figcaption className={skipped ? 'skipped' : ''}>{sentences}</figcaption>}
+            </figure>
           );
         }
         if (!para.sentences.length) return null;
