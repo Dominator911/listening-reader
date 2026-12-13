@@ -1,6 +1,6 @@
 // Builds small synthetic books in memory so tests don't depend on copyrighted files.
 import JSZip from 'jszip';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
 
 const xhtml = (body: string, title = '', bodyAttrs = '') => `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
@@ -132,6 +132,8 @@ export interface PdfSpec {
   /** Leave these pages without any text (simulates scanned pages). */
   blankPages?: number[];
   title?: string;
+  /** Extra drawing on a page (pictures, charts). */
+  draw?: (page: PDFPage, index: number, font: PDFFont) => void;
 }
 
 export async function makePdf(spec: PdfSpec): Promise<Uint8Array> {
@@ -146,6 +148,11 @@ export async function makePdf(spec: PdfSpec): Promise<Uint8Array> {
     if (h) page.drawText(h, { x: 54, y: 610, size: 9, font });
     let y = 570;
     for (const line of spec.body(i)) {
+      // "@skip N" leaves N points of empty space (room for a drawing).
+      if (line.startsWith('@skip ')) {
+        y -= Number(line.slice(6));
+        continue;
+      }
       // "# " marks a chapter heading in large type.
       if (line.startsWith('# ')) {
         y -= 10;
@@ -170,6 +177,7 @@ export async function makePdf(spec: PdfSpec): Promise<Uint8Array> {
       });
       y -= 15;
     }
+    spec.draw?.(page, i, font);
     const f = spec.footer?.(i);
     if (f) page.drawText(f, { x: 210, y: 36, size: 9, font });
   }

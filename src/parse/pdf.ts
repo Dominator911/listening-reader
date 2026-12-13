@@ -3,6 +3,7 @@
 // this layer keeps the geometry (x, y, font size) those steps need.
 
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { figureBoxes } from './pdfFigures';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { ParsedPdf, PdfLine, PdfPage, TextLayerStatus, TocEntry } from './types';
 import { normalizeText } from './xhtml';
@@ -192,6 +193,8 @@ export async function parsePdf(data: ArrayBuffer | Uint8Array, opts: PdfParseOpt
         const page = await pdf.getPage(i + 1);
         const vp = page.getViewport({ scale: 1 });
         const tc = await page.getTextContent();
+        const ops = await page.getOperatorList().catch(() => null);
+        const figures = ops ? figureBoxes(ops.fnArray, ops.argsArray, vp.width, vp.height) : [];
         const raw = (tc.items as unknown[]).filter((it): it is RawItem => typeof (it as RawItem).str === 'string');
         const built = buildLines(raw);
         markersRemoved += built.markersRemoved;
@@ -200,6 +203,7 @@ export async function parsePdf(data: ArrayBuffer | Uint8Array, opts: PdfParseOpt
           width: round(vp.width),
           height: round(vp.height),
           lines: built.lines,
+          ...(figures.length ? { figures } : {}),
           ...(labels?.[i] ? { label: labels[i] } : {}),
         };
         page.cleanup();

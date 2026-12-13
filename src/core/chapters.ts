@@ -28,7 +28,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').tri
 export function makeParagraph(kind: Paragraph['kind'], text: string, skip?: SkipReason, extra: Partial<Paragraph> = {}): Paragraph {
   let sentences: string[];
   if (kind === 'table') sentences = [describeTable(extra as { rows?: number; cols?: number }, text)];
-  else if (kind === 'image') sentences = text ? [`Image: ${text.replace(/[.\s]+$/, '')}.`] : [];
+  else if (kind === 'image') sentences = text ? [`Image: ${text.replace(/[.\s]+$/, '')}.`] : extra.img?.kind === 'pdf' ? ['Figure.'] : [];
   else sentences = splitSentences(text);
   const p: Paragraph = { kind, text, sentences, ...extra };
   if (skip) p.skip = skip;
@@ -355,6 +355,7 @@ export function epubChapters(book: ParsedEpub): BookContent {
 
 function pdfParagraph(p: PdfPara): Paragraph {
   if (p.kind === 'table') return makeParagraph('table', p.text, p.skip, { rows: p.rows, cols: p.cols } as Partial<Paragraph>);
+  if (p.kind === 'figure') return makeParagraph('image', '', p.skip, { img: { kind: 'pdf', page: p.page, box: p.box! } });
   return makeParagraph(p.kind, p.text, p.skip);
 }
 

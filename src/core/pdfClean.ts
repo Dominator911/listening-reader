@@ -2,10 +2,18 @@
 // strips running headers/footers and page numbers, separates footnotes, spots tables,
 // flags front-matter pages, rejoins hyphenated words and paragraphs split across pages.
 
+import type { Box } from '../parse/pdfFigures';
 import type { ParsedPdf, PdfLine } from '../parse/types';
 
+/** Above this share of a region covered by text lines, it is a text box rather than a figure. */
+const FIGURE_TEXT_SHARE = 0.4;
+/** Labels within this many points of a figure's edge belong to it. */
+const FIGURE_LABEL_GAP = 16;
+const NUMERIC_LABEL = /^[\d\s.,%$€£()+\-–:/]+$/;
+const CAPTION = /^(fig(ure)?|chart|graph|table|plate|map|diagram|source)\b/i;
+
 export interface PdfPara {
-  kind: 'text' | 'heading' | 'table';
+  kind: 'text' | 'heading' | 'table' | 'figure';
   text: string;
   page: number;
   /** Baseline of the first line (PDF points from the bottom). */
@@ -17,6 +25,8 @@ export interface PdfPara {
   pageTop: boolean;
   rows?: number;
   cols?: number;
+  /** For figures: the drawn region on the page. */
+  box?: Box;
 }
 
 export interface CleanPdf {
@@ -155,6 +165,39 @@ export function cleanPdf(book: Pick<ParsedPdf, 'pages'>): CleanPdf {
     }),
   );
 
+  // 1b. Figures. Text inside a chart (axis labels, legends) belongs to the picture, not the prose.
+  //     A region mostly covered by text is a shaded text box, not a figure: keep it as text.
+  const figures: Box[][] = pages.map((p, i) => {
+    const out: Box[] = [];
+    for (const box of p.figures ?? []) {
+      const inside = (l: PdfLine) => {
+        const mx = l.x + l.width / 2;
+        const my = l.y + l.fontSize * 0.3;
+        return mx >= box[0] && mx <= box[2] && my >= box[1] && my <= box[3];
+      };
+      const covered = kept[i].filter(inside).reduce((s, l) => s + l.width * l.fontSize, 0);
+      if (covered > (box[2] - box[0]) * (box[3] - box[1]) * FIGURE_TEXT_SHARE) continue;
+      kept[i] = kept[i].filter((l) => !inside(l));
+      // Axis labels and legends often sit just outside the drawn area: small or numeric text
+      // within a line's height of the figure joins it (captions stay as text to be read).
+      const grown: Box = [...box];
+      kept[i] = kept[i].filter((l) => {
+        const my = l.y + l.fontSize * 0.3;
+        const overlapsX = l.x < box[2] && l.x + l.width > box[0];
+        const nearY = my >= box[1] - FIGURE_LABEL_GAP && my <= box[3] + FIGURE_LABEL_GAP;
+        const labelish = (l.fontSize < bodySize * 0.95 || NUMERIC_LABEL.test(l.text)) && !CAPTION.test(l.text.trim());
+        if (!(overlapsX && nearY && labelish)) return true;
+        grown[0] = Math.min(grown[0], l.x);
+        grown[1] = Math.min(grown[1], l.y - l.fontSize * 0.3);
+        grown[2] = Math.max(grown[2], l.x + l.width);
+        grown[3] = Math.max(grown[3], l.y + l.fontSize);
+        return false;
+      });
+      out.push(grown);
+    }
+    return out.sort((a, b) => b[3] - a[3]);
+  });
+
   // 2. Front-matter pages (copyright, contents, title pages).
   const frontPages: number[] = [];
   const earlyLimit = Math.max(8, Math.round(pages.length * 0.05));
@@ -267,12 +310,30 @@ export function cleanPdf(book: Pick<ParsedPdf, 'pages'>): CleanPdf {
     }
   };
 
-  for (const lines of roled) {
+  // Figures don't count as a page's first paragraph: chapter detection relies on that flag for text.
+  const emitFigure = (page: number, box: Box) => {
+    flush();
+    paras.push({
+      kind: 'figure',
+      text: '',
+      page,
+      y: box[3],
+      fontSize: 0,
+      lineCount: 0,
+      pageTop: false,
+      box,
+      ...(front.has(page) ? { skip: 'front' as const } : {}),
+    });
+  };
+
+  roled.forEach((lines, page) => {
     pageHasPara = false;
     const notes: PdfPara[] = [];
+    const figs = [...figures[page]];
     let i = 0;
     while (i < lines.length) {
       const l = lines[i];
+      while (figs.length && figs[0][3] > l.y + l.fontSize) emitFigure(page, figs.shift()!);
       if (l.role === 'table') {
         let j = i;
         while (j < lines.length && lines[j].role === 'table') j++;
@@ -338,9 +399,10 @@ export function cleanPdf(book: Pick<ParsedPdf, 'pages'>): CleanPdf {
       }
       i++;
     }
+    for (const box of figs) emitFigure(page, box);
     // Footnotes are emitted after the paragraph that is open at the end of this page closes.
     pendingNotes.push(...notes);
-  }
+  });
   flush();
 
   return { paras, bodySize, removedLines, frontPages };

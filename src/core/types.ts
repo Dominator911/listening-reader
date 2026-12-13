@@ -1,6 +1,11 @@
 // The processed, speech-ready book model that the player, reader and export use.
 
+import type { Box } from '../parse/pdfFigures';
+
 export type ParaKind = 'text' | 'heading' | 'table' | 'image';
+
+/** Where a picture comes from: a region of a PDF page, or a file inside an EPUB. */
+export type ImageRef = { kind: 'pdf'; page: number; box: Box } | { kind: 'epub'; href: string };
 /** Why a paragraph may be skipped; each reason has its own toggle. */
 export type SkipReason = 'footnote' | 'front' | 'index';
 
@@ -12,6 +17,7 @@ export interface Paragraph {
   sentences: string[];
   skip?: SkipReason;
   level?: number;
+  img?: ImageRef;
 }
 
 export interface Chapter {

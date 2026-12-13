@@ -1,3 +1,5 @@
+import type { Box } from './pdfFigures';
+
 // Shared shapes produced by the parsers. Chapter detection and text cleanup
 // (later steps) consume these; nothing here is speech-ready yet.
 
@@ -84,6 +86,8 @@ export interface PdfPage {
   lines: PdfLine[];
   /** Printed page label, if the PDF defines them ("iv", "12"). */
   label?: string;
+  /** Regions where the page draws pictures or charts. */
+  figures?: Box[];
 }
 
 export type TextLayerStatus = 'ok' | 'partial' | 'scanned' | 'garbled';
