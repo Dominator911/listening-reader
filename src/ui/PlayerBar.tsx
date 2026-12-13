@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { VoiceStatus } from '../tts/useNeuralVoice';
 import type { Player, PlayerState } from '../player/Player';
 import { fmtDuration, fmtRate } from './format';
 import * as I from './icons';
@@ -10,6 +11,7 @@ interface Props {
   bookLeft: number;
   chapterFrac: number;
   onRate: (r: number) => void;
+  voiceStatus: VoiceStatus;
 }
 
 const SLEEP_OPTIONS: { label: string; v: number | 'chapter' | null }[] = [
@@ -20,7 +22,7 @@ const SLEEP_OPTIONS: { label: string; v: number | 'chapter' | null }[] = [
   { label: 'End of chapter', v: 'chapter' },
 ];
 
-export function PlayerBar({ player, state, chapterLeft, bookLeft, chapterFrac, onRate }: Props) {
+export function PlayerBar({ player, state, chapterLeft, bookLeft, chapterFrac, onRate, voiceStatus }: Props) {
   const [sleepOpen, setSleepOpen] = useState(false);
   const [, tick] = useState(0);
   // Refresh the sleep countdown every 15 s.
@@ -47,6 +49,20 @@ export function PlayerBar({ player, state, chapterLeft, bookLeft, chapterFrac, o
         <span>{fmtDuration(bookLeft)} left in book</span>
       </div>
       {state.error && <div className="player-error">{state.error}</div>}
+      {!state.error && state.notice && (
+        <button className="player-notice" onClick={() => player.dismissNotice()}>
+          {state.notice} <span aria-hidden="true">✕</span>
+        </button>
+      )}
+      {!state.error && !state.notice && state.preparing && (
+        <div className="player-notice">
+          {voiceStatus.phase === 'loading' && voiceStatus.total
+            ? `Downloading voice… ${Math.round(((voiceStatus.loaded ?? 0) / voiceStatus.total) * 100)}%`
+            : voiceStatus.slow
+              ? 'This voice is too slow on this device at this speed. Try the Natural voice or a lower speed.'
+              : 'Preparing voice…'}
+        </div>
+      )}
       <div className="controls main">
         <button className="ctl" onClick={player.prevParagraph} aria-label="Previous paragraph" title="Previous paragraph (↑)">
           <I.ParaBack />
@@ -69,7 +85,13 @@ export function PlayerBar({ player, state, chapterLeft, bookLeft, chapterFrac, o
           <I.ChapterBack />
         </button>
         <div className="rate">
-          <button className="ctl small" onClick={() => onRate(state.rate - 0.25)} disabled={state.rate <= 0.75} aria-label="Slower" title="Slower ([)">
+          <button
+            className="ctl small"
+            onClick={() => onRate(state.rate - 0.25)}
+            disabled={state.rate <= 0.75}
+            aria-label="Slower"
+            title="Slower ([)"
+          >
             −
           </button>
           <span className="rate-val" aria-live="polite">
@@ -80,7 +102,12 @@ export function PlayerBar({ player, state, chapterLeft, bookLeft, chapterFrac, o
           </button>
         </div>
         <div className="sleep">
-          <button className={`ctl small ${state.sleep ? 'on' : ''}`} onClick={() => setSleepOpen(!sleepOpen)} aria-label="Sleep timer" title="Sleep timer">
+          <button
+            className={`ctl small ${state.sleep ? 'on' : ''}`}
+            onClick={() => setSleepOpen(!sleepOpen)}
+            aria-label="Sleep timer"
+            title="Sleep timer"
+          >
             <I.Moon />
             {sleepLabel && <span className="badge-sm">{sleepLabel}</span>}
           </button>

@@ -15,7 +15,11 @@
   "dependencies": {
     "dexie": "4.4.7",
     "jszip": "3.10.2",
+    "kokoro-js": "1.2.1",
+    "onnxruntime-common": "1.21.0",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "pdfjs-dist": "6.4.299",
+    "phonemizer": "1.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

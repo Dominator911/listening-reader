@@ -15,6 +15,7 @@ import { PlayerBar } from './PlayerBar';
 import { ReadingView } from './ReadingView';
 import { Settings } from './Settings';
 import { useCoverUrl } from './useLive';
+import { useNeuralVoice } from '../tts/useNeuralVoice';
 
 export function Reader({ bookId, onBack }: { bookId: string; onBack: () => void }) {
   const [book, setBook] = useState<BookRecord>();
@@ -128,6 +129,22 @@ function ReaderInner({ book, initialContent, onBack }: { book: BookRecord; initi
 
   useEffect(() => player.setFilters(prefs.filters), [player, prefs.filters]);
   useEffect(() => player.setVoice(voice), [player, voice]);
+  const [neural, voiceStatus] = useNeuralVoice(prefs);
+  useEffect(() => player.setBackend(neural), [player, neural]);
+
+  /** Say a short sample with the chosen voice (from Settings). */
+  const previewVoice = useCallback(() => {
+    const sample = 'This is how your book will sound with this voice.';
+    if (player.getState().playing) return;
+    if (neural) void neural.speak(sample, player.getState().rate, [], () => undefined).catch((e: Error) => setToast(e.message));
+    else if (supported()) {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(sample);
+      if (voice) u.voice = voice;
+      u.rate = player.getState().rate;
+      speechSynthesis.speak(u);
+    }
+  }, [player, neural, voice]);
 
   // Lengths for progress and time estimates.
   const ctx = { content, filters: prefs.filters, force: state.force };
@@ -291,10 +308,27 @@ function ReaderInner({ book, initialContent, onBack }: { book: BookRecord; initi
       {!supported() && <div className="banner">This browser has no text-to-speech, so the book can be read but not played.</div>}
 
       {chapter && (
-        <ReadingView bookId={book.id} chapter={chapter} c={c} pos={pos} filters={prefs.filters} forced={state.force === c} playing={state.playing} onTap={(p) => player.playAt(p)} />
+        <ReadingView
+          bookId={book.id}
+          chapter={chapter}
+          c={c}
+          pos={pos}
+          filters={prefs.filters}
+          forced={state.force === c}
+          playing={state.playing}
+          onTap={(p) => player.playAt(p)}
+        />
       )}
 
-      <PlayerBar player={player} state={state} chapterLeft={chapterLeft} bookLeft={bookLeft} chapterFrac={chapterLen ? inChapter / chapterLen : 0} onRate={changeRate} />
+      <PlayerBar
+        player={player}
+        state={state}
+        voiceStatus={voiceStatus}
+        chapterLeft={chapterLeft}
+        bookLeft={bookLeft}
+        chapterFrac={chapterLen ? inChapter / chapterLen : 0}
+        onRate={changeRate}
+      />
 
       <Drawer
         open={drawer}
@@ -331,6 +365,8 @@ function ReaderInner({ book, initialContent, onBack }: { book: BookRecord; initi
         setPrefs={setPrefs}
         voices={voices}
         voiceURI={voice?.voiceURI}
+        voiceStatus={voiceStatus}
+        onPreview={previewVoice}
         warnings={book.warnings}
         onExport={() => downloadJson(`${safeFileName(book.title)}.listening.json`, exportBook(book, content, prefs.filters))}
         onReprocess={async () => {

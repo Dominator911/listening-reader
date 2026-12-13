@@ -5,6 +5,10 @@ import { db } from './db';
 
 export interface Prefs {
   voiceURI?: string;
+  /** Device voices (speech synthesis) or one of the free AI voice engines. */
+  voiceType: 'device' | 'piper' | 'kokoro';
+  /** Chosen AI voice id (see src/tts/voices.ts). */
+  neuralVoice?: string;
   theme: 'system' | 'light' | 'dark';
   fontSize: number;
   filters: PlaybackFilters;
@@ -21,6 +25,7 @@ export const isIOS = () =>
   (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
 export const DEFAULT_PREFS: Prefs = {
+  voiceType: 'device',
   theme: 'system',
   fontSize: 19,
   filters: DEFAULT_FILTERS,

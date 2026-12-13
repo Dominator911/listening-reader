@@ -194,6 +194,7 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
 .track { height: 3px; margin: 0 -12px; background: var(--surface-2); }
 .track span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 .times { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 6px 2px 2px; max-width: 520px; margin: 0 auto; }
+.player-notice { display: block; width: 100%; border: 0; background: none; font-size: 13px; color: var(--muted); text-align: center; padding: 2px 0; }
 .player-error { font-size: 13px; color: var(--danger); text-align: center; padding: 2px 0; }
 .controls { display: flex; align-items: center; justify-content: space-between; max-width: 520px; margin: 0 auto; }
 .controls.main { padding: 2px 0; }
@@ -322,3 +323,10 @@ h1, h2, h3 { margin: 0; line-height: 1.25; }
 .def-body ol { margin: 0 0 4px; padding-left: 20px; }
 .def-body li { margin: 2px 0; }
 .def-body .link { display: inline-block; margin-top: 6px; }
+
+/* ───────── voice picker ───────── */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg button { display: grid; gap: 2px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); text-align: left; min-height: 44px; }
+.seg button small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.seg button.on { border-color: var(--accent); background: var(--accent-soft); }
+.voice-status progress { display: block; width: 100%; margin-top: 4px; accent-color: var(--accent); }
