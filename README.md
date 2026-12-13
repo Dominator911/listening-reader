@@ -2,8 +2,8 @@
 
 A personal web app that reads your own DRM-free EPUB and PDF books, text files and pasted text
 aloud, with your device's voices or free AI voices that run on the device, and fast chapter
-navigation. It shows the books' pictures and charts and looks up words for you. Everything stays on
-your device: no accounts, no server, no uploads.
+navigation. It shows the books' pictures and charts and looks up words for you. Your books stay on
+your device: no accounts, no server, no uploads (a word you look up is sent to a free dictionary).
 
 ## Run it on your laptop
 
