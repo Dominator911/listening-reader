@@ -3,6 +3,7 @@
 // save may contain one.
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { CONTENT_VERSION } from '../src/core/types';
 import { coverBlob, db } from '../src/db';
 import { saveParsed } from '../src/library/importBook';
 import { parseEpub } from '../src/parse/epub';
@@ -37,5 +38,19 @@ describe('storage', () => {
     expect(rec?.coverType).toBe('image/png');
     expect(coverBlob(rec!)?.size).toBe(4);
     expect(rec?.rate).toBe(1.5);
+  });
+});
+
+describe('re-processing', () => {
+  it('keeps the listening position when the chapters are unchanged', async () => {
+    const { reprocessBook } = await import('../src/library/importBook');
+    const bytes = await makeEpub3();
+    const original = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    await saveParsed('re-id', { name: 'r.epub', size: bytes.length }, await parseEpub(bytes), 1, original);
+    await db.books.update('re-id', { position: { c: 1, p: 2, s: 0 }, progress: 0.4 });
+    await db.content.update('re-id', { 'content.version': undefined });
+    await reprocessBook('re-id');
+    expect((await db.books.get('re-id'))?.position).toEqual({ c: 1, p: 2, s: 0 });
+    expect((await db.content.get('re-id'))?.content.version).toBe(CONTENT_VERSION);
   });
 });

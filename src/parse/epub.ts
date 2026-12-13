@@ -253,7 +253,7 @@ export async function parseEpub(data: ArrayBuffer | Uint8Array): Promise<ParsedE
       linear,
       title: r.title,
       semantics: r.semantics,
-      blocks: r.blocks,
+      blocks: r.blocks.map((b) => (b.src && !/^(data|https?):/i.test(b.src) ? { ...b, src: resolvePath(dirOf(item.href), b.src) } : b)),
       noterefsRemoved: r.noterefsRemoved,
     };
   });

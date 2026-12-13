@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildContent, chooseStarts, evenSections, makeParagraph, mergeTinyChapters, TARGET_CHAPTER_WORDS } from '../src/core/chapters';
-import { DEFAULT_FILTERS, chapterAudible, type Chapter } from '../src/core/types';
+import { CONTENT_VERSION, DEFAULT_FILTERS, chapterAudible, type Chapter } from '../src/core/types';
 import { parseEpub } from '../src/parse/epub';
 import type { Block, ParsedEpub, ParsedPdf, SpineDoc, TocEntry } from '../src/parse/types';
 import { makeEpub3 } from './fixtures';
@@ -38,6 +38,8 @@ describe('EPUB chapters from the TOC', async () => {
     const ch1 = content.chapters[1].paragraphs;
     expect(ch1.filter((p) => p.skip === 'footnote').map((p) => p.text)).toEqual(['A local footnote.', '9. A class-based footnote.']);
     expect(ch1.find((p) => p.kind === 'image')?.sentences).toEqual(['Image: Map of the valley.']);
+    expect(ch1.find((p) => p.kind === 'image')?.img).toEqual({ kind: 'epub', href: 'OEBPS/images/map.png' });
+    expect(content.version).toBe(CONTENT_VERSION);
     expect(ch1.find((p) => p.kind === 'table')?.sentences[0]).toMatch(/Table with 2 rows and 2 columns/);
   });
 });

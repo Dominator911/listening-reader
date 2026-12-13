@@ -94,6 +94,19 @@ export interface ExtractResult {
   semantics: string[];
 }
 
+/** The picture an <img>, <svg><image> or <picture> points at. */
+function imageSource(el: Element): string | undefined {
+  const img = localName(el) === 'img' || localName(el) === 'image' ? el : el.querySelector('img, image');
+  if (!img) return undefined;
+  return (
+    img.getAttribute('src') ??
+    img.getAttribute('href') ??
+    img.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ??
+    img.getAttribute('xlink:href') ??
+    undefined
+  ) || undefined;
+}
+
 export function extractBlocks(doc: Document, noteTargets: Set<string> = new Set()): ExtractResult {
   const blocks: Block[] = [];
   let noterefsRemoved = 0;
@@ -171,7 +184,8 @@ export function extractBlocks(doc: Document, noteTargets: Set<string> = new Set(
         const alt = normalizeText(
           child.getAttribute('alt') ?? child.getAttribute('aria-label') ?? child.querySelector('title')?.textContent ?? '',
         );
-        blocks.push({ type: 'image', text: alt, ...(pendingAnchors.length ? { anchors: takeAnchors() } : {}) });
+        const src = imageSource(child);
+        blocks.push({ type: 'image', text: alt, ...(src ? { src } : {}), ...(pendingAnchors.length ? { anchors: takeAnchors() } : {}) });
         continue;
       }
       if (tag === 'table') {

@@ -16,6 +16,8 @@ export interface Block {
   level?: number;
   /** Element ids inside (or immediately before) this block, so TOC fragments can be located. */
   anchors?: string[];
+  /** For images: the picture's link as written in the document (EPUB: resolved to a zip path). */
+  src?: string;
   /** For tables: row/column counts, used later to describe instead of reading. */
   rows?: number;
   cols?: number;

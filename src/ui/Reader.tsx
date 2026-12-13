@@ -3,7 +3,7 @@ import { setBusy } from '../appUpdate';
 import { mergeProgress, mergeWithNext, renameChapter } from '../core/edit';
 import { downloadJson, exportBook, safeFileName } from '../core/export';
 import * as nav from '../core/nav';
-import type { BookContent, Position } from '../core/types';
+import { CONTENT_VERSION, type BookContent, type Position } from '../core/types';
 import { db, type BookRecord } from '../db';
 import { reprocessBook } from '../library/importBook';
 import { Player, supported, type PlayerState } from '../player/Player';
@@ -20,13 +20,27 @@ export function Reader({ bookId, onBack }: { bookId: string; onBack: () => void 
   const [book, setBook] = useState<BookRecord>();
   const [content, setContent] = useState<BookContent>();
   const [missing, setMissing] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [b, c] = await Promise.all([db.books.get(bookId), db.content.get(bookId)]);
+      let [b, c] = await Promise.all([db.books.get(bookId), db.content.get(bookId)]);
       if (!alive) return;
       if (!b || !c) return setMissing(true);
+      // Books imported before pictures were supported are rebuilt once from the stored original.
+      if (b.format !== 'txt' && c.content.version !== CONTENT_VERSION && !b.unreadable) {
+        setUpdating(true);
+        try {
+          await reprocessBook(bookId);
+          [b, c] = await Promise.all([db.books.get(bookId), db.content.get(bookId)]);
+        } catch {
+          // No stored original or a parse failure: keep the existing text and don't try again.
+          await db.content.update(bookId, { 'content.version': CONTENT_VERSION }).catch(() => undefined);
+        }
+        if (!alive) return;
+        if (!b || !c) return setMissing(true);
+      }
       setBook(b);
       setContent(c.content);
       void db.books.update(bookId, { openedAt: Date.now() });
@@ -37,7 +51,7 @@ export function Reader({ bookId, onBack }: { bookId: string; onBack: () => void 
   }, [bookId]);
 
   if (missing) return <Message onBack={onBack} title="Book not found" text="It may have been removed from this device." />;
-  if (!book || !content) return <div className="loading">Opening…</div>;
+  if (!book || !content) return <div className="loading">{updating ? 'Updating this book to show its pictures…' : 'Opening…'}</div>;
   if (book.unreadable || !content.chapters.length)
     return <Message onBack={onBack} title={book.title} text={book.unreadable ?? 'No readable text was found in this book.'} />;
   return <ReaderInner key={bookId} book={book} initialContent={content} onBack={onBack} />;

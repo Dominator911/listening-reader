@@ -29,7 +29,15 @@ export interface Chapter {
 
 export type ChapterSource = 'toc' | 'spine' | 'outline' | 'headings' | 'sections';
 
+/**
+ * Bumped when import starts producing something new (2: pictures). Books stored with an older
+ * version are re-processed from their original file when opened.
+ */
+export const CONTENT_VERSION = 2;
+
 export interface BookContent {
+  /** CONTENT_VERSION at import time; missing in books imported before pictures. */
+  version?: number;
   chapters: Chapter[];
   chapterSource: ChapterSource;
   warnings: string[];

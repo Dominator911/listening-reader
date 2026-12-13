@@ -8,7 +8,7 @@ import { cleanScannedEpub } from './epubClean';
 import { cleanPdf, type PdfPara } from './pdfClean';
 import { splitSentences } from './sentences';
 import type { BookContent, Chapter, ChapterSource, Paragraph, SkipReason } from './types';
-import { wordCount } from './types';
+import { CONTENT_VERSION, wordCount } from './types';
 
 /** Average chapter length (words) we aim for when choosing TOC depth: ~12 min at 1x. */
 export const TARGET_CHAPTER_WORDS = 2000;
@@ -153,7 +153,7 @@ function blockToParagraph(b: Block, docSkip?: SkipReason): Paragraph {
     case 'table':
       return makeParagraph('table', b.text, skip, { rows: b.rows, cols: b.cols } as Partial<Paragraph>);
     case 'image':
-      return makeParagraph('image', b.text, skip);
+      return makeParagraph('image', b.text, skip, b.src ? { img: { kind: 'epub', href: b.src } } : {});
     default:
       return makeParagraph('text', b.text, skip);
   }
@@ -520,5 +520,5 @@ export function textChapters(book: ParsedText): BookContent {
 
 export function buildContent(book: ParsedBook): BookContent {
   const content = book.format === 'epub' ? epubChapters(book) : book.format === 'pdf' ? pdfChapters(book) : textChapters(book);
-  return { ...content, chapters: skipByTitle(content.chapters) };
+  return { ...content, chapters: skipByTitle(content.chapters), version: CONTENT_VERSION };
 }

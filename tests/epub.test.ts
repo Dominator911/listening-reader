@@ -57,6 +57,7 @@ describe('parseEpub (EPUB 3)', async () => {
     expect(ch1[0]).toMatchObject({ type: 'heading', level: 1 });
     expect(ch1.find((b) => b.text === 'A Second Section')).toMatchObject({ type: 'heading', level: 2, anchors: ['s2'] });
     expect(ch1.find((b) => b.type === 'image')?.text).toBe('Map of the valley');
+    expect(ch1.find((b) => b.type === 'image')?.src).toBe('OEBPS/images/map.png');
     expect(ch1.find((b) => b.type === 'table')).toMatchObject({ rows: 2, cols: 2 });
     const notes = ch1.filter((b) => b.type === 'footnote').map((b) => b.text);
     expect(notes).toEqual(['A local footnote.', '9. A class-based footnote.']);
@@ -115,5 +116,12 @@ describe('extractBlocks edge cases', () => {
   it('carries container ids to the next block with text', () => {
     const doc = parseMarkup('<html><body><section id="part2"><div id="empty"></div><p>Hello</p></section></body></html>');
     expect(extractBlocks(doc).blocks[0].anchors).toEqual(['part2', 'empty']);
+  });
+});
+
+describe('extractBlocks image sources', () => {
+  it('reads svg <image> links', () => {
+    const doc = parseMarkup('<html><body><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="../img/c.jpg"/></svg></body></html>');
+    expect(extractBlocks(doc).blocks[0]).toMatchObject({ type: 'image', src: '../img/c.jpg' });
   });
 });
